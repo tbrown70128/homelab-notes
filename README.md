@@ -4,6 +4,7 @@ Maintenance notes for my home server (an old ASUS laptop running Ubuntu, Docker 
 
 | Date | What happened |
 |---|---|
+| [2026-11-29](logs/2026-11-29.md) | Quiet night: temperatures normal, no Wi-Fi card errors since switching it off; old logs deleted (3.9 GB to 1.2 GB) |
 | [2026-11-28](logs/2026-11-28.md) | Server overheated and powered off (stuck Nextcloud job); temperature alerts; automatic power-on after a sudden power-off; hardware watchdog; down and internet-outage alerts from the Pi and healthchecks.io; afternoon freeze: unused Wi-Fi card switched off, reboot on kernel lockup (the hardware watchdog doesn't work) |
 | [2026-11-26](logs/2026-11-26.md) | Overnight crash; Tailscale failover through the Pi; automatic power-on after power cuts (Wake-on-LAN didn't work, the clock alarm did); network watchdog |
 | [2026-11-25](logs/2026-11-25.md) | Swap alert; worn-out boot SSD replaced; all-in-one repair; Pi updates; a second copy of every backup |
