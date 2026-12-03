@@ -4,6 +4,7 @@ Maintenance notes for my home server (an old ASUS laptop running Ubuntu, Docker 
 
 | Date | What happened |
 |---|---|
+| [2026-12-03](logs/2026-12-03.md) | Router stopped giving out DHCP addresses; the server lost its address and netwatch rebooted it twice; the server now has a static address |
 | [2026-11-29](logs/2026-11-29.md) | Quiet night: temperatures normal, no Wi-Fi card errors since switching it off; old logs deleted (3.9 GB to 1.2 GB) |
 | [2026-11-28](logs/2026-11-28.md) | Server overheated and powered off (stuck Nextcloud job); temperature alerts; automatic power-on after a sudden power-off; hardware watchdog; down and internet-outage alerts from the Pi and healthchecks.io; afternoon freeze: unused Wi-Fi card switched off, reboot on kernel lockup (the hardware watchdog doesn't work) |
 | [2026-11-26](logs/2026-11-26.md) | Overnight crash; Tailscale failover through the Pi; automatic power-on after power cuts (Wake-on-LAN didn't work, the clock alarm did); network watchdog |
@@ -20,5 +21,6 @@ Maintenance notes for my home server (an old ASUS laptop running Ubuntu, Docker 
 | [`scripts/disable-wifi-card`](scripts/disable-wifi-card) | Takes the unused Wi-Fi card off the PCIe bus at boot (suspected cause of freezes); driver blacklist in [`modprobe.d-disable-wifi-rtw88.conf`](scripts/modprobe.d-disable-wifi-rtw88.conf) |
 | [`scripts/sysctl.d-90-lockup-reboot.conf`](scripts/sysctl.d-90-lockup-reboot.conf) | Makes the kernel reboot itself 10 s after a crash or lockup |
 | [`scripts/server-watch`](scripts/server-watch) | Runs on the Pi: Discord alerts when the server goes down or comes back, and reports internet outages (with any missed alerts) once the connection returns |
+| [`scripts/netplan-br0-static.yaml.example`](scripts/netplan-br0-static.yaml.example) | Static address for the server's network bridge, so it doesn't depend on the router's DHCP |
 
 The systemd units are in [`scripts/systemd/`](scripts/systemd/) (the Pi's user units in [`scripts/systemd/user/`](scripts/systemd/user/)). Config files with webhooks and ping URLs are kept off GitHub; the `*.conf.example` files show their format.

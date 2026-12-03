@@ -1,0 +1,27 @@
+# /etc/netplan/50-cloud-init.yaml on the server (chmod 600, then `netplan generate` and `netplan apply`)
+# The USB ethernet adapter is a bridge port; the bridge carries the server's address
+# and the Home Assistant VM's tap interface.
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    enx<adapter-mac>:
+      dhcp4: no
+      wakeonlan: true
+  bridges:
+    br0:
+      # Static since 2026-12-03: the router's DHCP stopped answering and the lease expired.
+      dhcp4: no
+      dhcp6: no
+      accept-ra: false
+      macaddress: "<adapter-mac>"
+      interfaces:
+        - enx<adapter-mac>
+      addresses:
+        - 192.168.x.10/22
+      routes:
+        - to: default
+          via: 192.168.x.1
+      nameservers:
+        # local Pi-hole, the Pi's Pi-hole, then a public resolver as a last fallback
+        addresses: [127.0.0.1, 192.168.x.11, 1.1.1.1]
