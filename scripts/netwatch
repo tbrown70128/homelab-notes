@@ -4,14 +4,19 @@
 #   router unreachable  -> local fault: bounce the NIC at RESET_MIN, reboot at REBOOT_MIN
 #                          (at most MAX_REBOOTS per 24 h, so it can't reboot-loop)
 #   router OK, no internet -> ISP/modem fault: log only (a reboot here can't help)
+#   no address/default route, but the adapter is still receiving traffic
+#                       -> router DHCP fault: renew the lease every minute, never reset or reboot
 #
-# Settings: /etc/default/netwatch (PHYS_IF, RESET_MIN, REBOOT_MIN, MAX_REBOOTS)
+# Settings: /etc/default/netwatch (PHYS_IF, LAN_IF, RESET_MIN, REBOOT_MIN, MAX_REBOOTS)
+#           LAN_IF is the interface that holds the address (br0 on a bridge); defaults to the
+#           default-route interface, remembered from the last time there was one.
 # Disable:  sudo touch /etc/netwatch.disable
 # Logs:     journalctl -t netwatch
-# Testing:  NW_DRY=1 NW_GW=<ip> NW_NET=<ip> netwatch
+# Testing:  NW_DRY=1 NW_GW=<ip|none> NW_NET=<ip> NW_RUN=<dir> NW_LIB=<dir> netwatch
+#           (NW_GW=none simulates "no default route")
 set -u
 
-RESET_MIN=3; REBOOT_MIN=10; MAX_REBOOTS=3; PHYS_IF=""
+RESET_MIN=3; REBOOT_MIN=10; MAX_REBOOTS=3; PHYS_IF=""; LAN_IF=""
 [[ -r /etc/default/netwatch ]] && . /etc/default/netwatch
 INET_HOSTS=(${NW_NET:-1.1.1.1 8.8.8.8 9.9.9.9})
 RUN=${NW_RUN:-/run/netwatch}; LIB=${NW_LIB:-/var/lib/netwatch}; DRY=${NW_DRY:-0}
@@ -32,8 +37,27 @@ for ps in /sys/class/power_supply/*; do
 done
 
 gw=${NW_GW:-$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')}
+[[ $gw == none ]] && gw=""
 dev=$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')
-PHYS_IF=${PHYS_IF:-$dev}
+[[ -n $dev && -z ${NW_GW:-} ]] && echo "$dev" > "$LIB/lan_if"
+LAN_IF=${LAN_IF:-$dev}
+[[ -z $LAN_IF && -r $LIB/lan_if ]] && LAN_IF=$(cat "$LIB/lan_if")
+PHYS_IF=${PHYS_IF:-$LAN_IF}
+
+# Is the adapter still receiving frames? Saved every run so the first bad minute has a baseline.
+rx_now=$(cat "/sys/class/net/${PHYS_IF:-none}/statistics/rx_packets" 2>/dev/null || echo 0)
+rx_prev=$(cat "$RUN/rx_packets" 2>/dev/null || echo "$rx_now")
+echo "$rx_now" > "$RUN/rx_packets"
+carrier=$(cat "/sys/class/net/${PHYS_IF:-none}/carrier" 2>/dev/null || echo 0)
+
+# Ask whichever network manager owns the interface for a fresh DHCP lease.
+renew_lease() {
+    local i=$1
+    if systemctl -q is-active systemd-networkd 2>/dev/null && act networkctl renew "$i" 2>/dev/null; then return 0; fi
+    if systemctl -q is-active NetworkManager 2>/dev/null && act nmcli device reapply "$i" >/dev/null 2>&1; then return 0; fi
+    if command -v dhcpcd >/dev/null && act dhcpcd -n "$i" >/dev/null 2>&1; then return 0; fi
+    log "could not ask for a new DHCP lease on $i"
+}
 
 lan_ok=0; [[ -n $gw ]] && { ping1 "$gw" || ping1 "$gw"; } && lan_ok=1
 net_ok=0; for h in "${INET_HOSTS[@]}"; do ping1 "$h" && { net_ok=1; break; }; done
@@ -41,12 +65,21 @@ net_ok=0; for h in "${INET_HOSTS[@]}"; do ping1 "$h" && { net_ok=1; break; }; do
 now=$(date +%s)
 if (( net_ok )); then
     [[ -e $RUN/down_since ]] && log "internet back after $(( (now - $(cat $RUN/down_since)) / 60 )) min"
-    rm -f "$RUN"/down_since "$RUN"/reset_done "$RUN"/isp_logged
+    rm -f "$RUN"/down_since "$RUN"/reset_done "$RUN"/isp_logged "$RUN"/dhcp_logged
     exit 0
 fi
 
 [[ -e $RUN/down_since ]] || echo "$now" > "$RUN/down_since"
 mins=$(( (now - $(cat "$RUN/down_since")) / 60 ))
+
+if [[ -z $gw && $carrier == 1 ]] && (( rx_now > rx_prev )); then
+    # No address or route, but the link is up and frames are arriving: the adapter works and
+    # the router isn't handing out a lease. Resetting the adapter or rebooting can't fix that.
+    [[ -e $RUN/dhcp_logged ]] || { log "no default route on ${LAN_IF:-?} but ${PHYS_IF:-?} is receiving traffic; router DHCP problem, renewing lease instead of resetting or rebooting"; touch "$RUN/dhcp_logged"; }
+    log "no address for ${mins} min; asking for a new DHCP lease on ${LAN_IF:-?}"
+    [[ -n $LAN_IF ]] && renew_lease "$LAN_IF"
+    exit 0
+fi
 
 if (( lan_ok )); then
     # Router answers but the internet doesn't: not this machine's fault.
